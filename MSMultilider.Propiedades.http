@@ -1,0 +1,6 @@
+@MSMultilider.Propiedades_HostAddress = http://localhost:5200
+
+GET {{MSMultilider.Propiedades_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
