@@ -94,13 +94,19 @@ public class ContextDatabase(DbContextOptions<ContextDatabase> options) : DbCont
         modelBuilder.Entity<Propiedad>()
             .HasMany(p => p.Propietarios)
             .WithMany(p => p.Propiedades)
-            .UsingEntity(j => j.ToTable("propiedad_propietario"));
+            .UsingEntity<Dictionary<string, object>>(
+                "propiedad_propietario",
+                j => j.HasOne<Propietario>().WithMany().HasForeignKey("propietarios_id"),
+                j => j.HasOne<Propiedad>().WithMany().HasForeignKey("propiedades_id"));
 
         // Muchos-a-Muchos: Propiedad ↔ Caracteristica
         modelBuilder.Entity<Propiedad>()
             .HasMany(p => p.Caracteristicas)
             .WithMany(c => c.Propiedades)
-            .UsingEntity(j => j.ToTable("caracteristica_propiedad"));
+            .UsingEntity<Dictionary<string, object>>(
+                "caracteristica_propiedad",
+                j => j.HasOne<Caracteristica>().WithMany().HasForeignKey("caracteristicas_id"),
+                j => j.HasOne<Propiedad>().WithMany().HasForeignKey("propiedades_id"));
 
         // 1-a-1: Propiedad → Ubicacion
         modelBuilder.Entity<Propiedad>()
