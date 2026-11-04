@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/ubicaciones")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_propiedades")]
 public class UbicacionController(IUbicacionService service) : ControllerBase
 {
     [HttpPost]

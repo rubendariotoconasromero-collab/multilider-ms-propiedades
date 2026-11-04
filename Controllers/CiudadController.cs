@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/ciudades")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_ciudades")]
 public class CiudadController(ICiudadService service) : ControllerBase
 {
     [HttpGet]

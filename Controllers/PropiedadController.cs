@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/propiedades")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_propiedades")]
 public class PropiedadController(IPropiedadService service, IImagenPropiedadService imagenService) : ControllerBase
 {
     [HttpGet]

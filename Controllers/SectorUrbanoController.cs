@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/sectores-urbanos")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_zonas")]
 public class SectorUrbanoController(ISectorUrbanoService service) : ControllerBase
 {
     [HttpGet]

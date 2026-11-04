@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/caracteristicas")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_caracteristicas")]
 public class CaracteristicaController(ICaracteristicaService service) : ControllerBase
 {
     [HttpGet]

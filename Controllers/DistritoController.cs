@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/distritos")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_zonas")]
 public class DistritoController(IDistritoService service) : ControllerBase
 {
     [HttpGet]

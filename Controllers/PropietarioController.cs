@@ -7,7 +7,7 @@ namespace MSMultilider.Propiedades.Controllers;
 
 [Route("api/propietarios")]
 [ApiController]
-[Authorize]
+[Authorize(Policy="acceso_propietarios")]
 public class PropietarioController(IPropietarioService service) : ControllerBase
 {
     [HttpGet]

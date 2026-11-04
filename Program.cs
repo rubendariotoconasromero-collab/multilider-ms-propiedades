@@ -23,26 +23,12 @@ builder.Services.AddScoped<IPropiedadService, PropiedadService>();
 builder.Services.AddScoped<IImagenPropiedadService, ImagenPropiedadService>();
 builder.Services.AddScoped<IUbicacionService, UbicacionService>();
 
-// JWT — valida tokens emitidos por MSMultilider.Seguridad
-var jwtKey = builder.Configuration["Jwt:Key"]!;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer           = true,
-            ValidateAudience         = true,
-            ValidateLifetime         = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer              = builder.Configuration["Jwt:Issuer"],
-            ValidAudience            = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey         = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-            // Acepta tanto "sub" como el claim largo de ClaimTypes
-            NameClaimType = "sub"
-        };
-    });
-
-builder.Services.AddAuthorization();
+    .AddJwtBearer(o=>Multilider.Identity.SessionValidation.Configure(o,builder.Configuration));
+builder.Services.AddAuthorization(o=> {
+    foreach(var permission in new[]{"acceso_propiedades","acceso_propietarios","acceso_ciudades","acceso_zonas","acceso_caracteristicas"})
+        o.AddPolicy(permission,p=>p.RequireAuthenticatedUser().RequireClaim("permission",permission));
+});
 
 // CORS
 builder.Services.AddCors(options =>
@@ -72,6 +58,10 @@ builder.Services.AddSwaggerGen(c =>
     }});
 });
 
+builder.Services.AddHttpClient("identity-status",c=> {
+    c.BaseAddress=new Uri((builder.Configuration["Services:Seguridad"] ?? "http://localhost:5211").TrimEnd('/')+"/");
+    c.Timeout=TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler {AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(2)});
 var app = builder.Build();
 
 app.UseSwagger();
@@ -84,4 +74,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 // Puerto 5212
-app.Run("http://localhost:5212");
+if(string.IsNullOrWhiteSpace(builder.Configuration["urls"])) app.Urls.Add("http://localhost:5212");
+app.Run();
+public partial class Program { }
