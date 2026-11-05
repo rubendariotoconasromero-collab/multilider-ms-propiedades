@@ -11,6 +11,7 @@ namespace MSMultilider.Propiedades.Controllers;
 public class CiudadController(ICiudadService service) : ControllerBase
 {
     [HttpGet]
+    [HttpHead]
     public async Task<IActionResult> Index(
         [FromQuery] string? search,
         [FromQuery] int page = 1,
@@ -18,6 +19,7 @@ public class CiudadController(ICiudadService service) : ControllerBase
         => Ok(await service.GetPagedAsync(search, page, perPage));
 
     [HttpGet("{id}")]
+    [HttpHead("{id}")]
     public async Task<IActionResult> Show(int id)
     {
         var ciudad = await service.GetByIdAsync(id);

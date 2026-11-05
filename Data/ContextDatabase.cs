@@ -14,9 +14,74 @@ public class ContextDatabase(DbContextOptions<ContextDatabase> options) : DbCont
     public DbSet<Caracteristica> Caracteristicas  { get; set; }
     public DbSet<ImagenPropiedad> ImagenesPropiedades { get; set; }
 
+    public DbSet<CatalogMutex> CatalogMutex => Set<CatalogMutex>();
+    public DbSet<CatalogCommand> CatalogCommands => Set<CatalogCommand>();
+    public DbSet<CatalogReservation> CatalogReservations => Set<CatalogReservation>();
+    public DbSet<MediaCleanup> MediaCleanups => Set<MediaCleanup>();
+
+    public async Task LockCatalog(CancellationToken ct = default)
+    {
+        if (Database.IsSqlServer())
+            await Database.ExecuteSqlRawAsync("SELECT id FROM catalog_mutex WITH (UPDLOCK,HOLDLOCK) WHERE id=1", ct);
+    }
+    public async Task<Propiedad?> LockProperty(int id, CancellationToken ct = default)
+    {
+        if (Database.IsSqlServer())
+            return await Propiedades.FromSqlInterpolated($"SELECT * FROM propiedades WITH (UPDLOCK,HOLDLOCK) WHERE Id={id}").SingleOrDefaultAsync(ct);
+        return await Propiedades.FindAsync([id], ct);
+    }
+    public override Task<int> SaveChangesAsync(CancellationToken ct = default)
+    {
+        if (!Database.IsSqlServer())
+            foreach (var entry in ChangeTracker.Entries<Propiedad>().Where(x => x.State is EntityState.Modified or EntityState.Added))
+                entry.Entity.Version = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+        return base.SaveChangesAsync(ct);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<CatalogMutex>().ToTable("catalog_mutex");
+        modelBuilder.Entity<CatalogMutex>().Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        modelBuilder.Entity<CatalogMutex>().HasData(new CatalogMutex { Id=1, Codigo=0 });
+        modelBuilder.Entity<CatalogCommand>().ToTable("catalog_commands");
+        modelBuilder.Entity<CatalogCommand>().HasKey(x => x.Key);
+        modelBuilder.Entity<CatalogCommand>().Property(x => x.Key).HasMaxLength(64);
+        modelBuilder.Entity<CatalogCommand>().Property(x => x.Owner).HasMaxLength(64);
+        modelBuilder.Entity<CatalogCommand>().Property(x => x.RequiredPermission).HasMaxLength(64);
+        modelBuilder.Entity<CatalogCommand>().Property(x => x.RequestHash).HasMaxLength(64);
+        modelBuilder.Entity<CatalogCommand>().HasIndex(x => new { x.Owner, x.CommandId }).IsUnique();
+        modelBuilder.Entity<CatalogReservation>().ToTable("catalog_reservas", t => {
+            t.HasCheckConstraint("CK_reserva_estado", "([Estado] IN ('Retenida','Confirmada') AND [Vigente]=1) OR ([Estado] IN ('Liberada','Vencida') AND [Vigente]=0)");
+            t.HasCheckConstraint("CK_reserva_snapshot", "[FencingToken]>0 AND [PrecioVenta]>=0 AND [Moneda] IN ('BOB','USD') AND [Origin]='comercial'");
+        });
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.Origin).HasMaxLength(32);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.ActorIssuer).HasMaxLength(255);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.ActorSubject).HasMaxLength(191);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.Estado).HasMaxLength(20);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.Moneda).HasMaxLength(3);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.PriceVersion).HasMaxLength(64);
+        modelBuilder.Entity<CatalogReservation>().Property(x => x.PrecioVenta).HasPrecision(18,2);
+        modelBuilder.Entity<CatalogReservation>().HasIndex(x => new { x.Origin, x.OperationId }).IsUnique();
+        modelBuilder.Entity<CatalogReservation>().HasIndex(x => x.PropiedadId).IsUnique().HasFilter("[Vigente] = 1");
+        modelBuilder.Entity<CatalogReservation>().HasIndex(x => new { x.Estado, x.ExpiresAt });
+        modelBuilder.Entity<CatalogReservation>().HasOne(x => x.Propiedad).WithMany().HasForeignKey(x => x.PropiedadId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MediaCleanup>().ToTable("catalog_media_cleanup");
+        modelBuilder.Entity<MediaCleanup>().Property(x => x.StorageKey).HasMaxLength(500);
+        modelBuilder.Entity<Propiedad>().Property(x => x.Codigo).HasMaxLength(100);
+        modelBuilder.Entity<Propiedad>().HasIndex(x => x.Codigo).IsUnique().HasFilter("[Codigo] IS NOT NULL");
+        if (Database.IsSqlServer()) modelBuilder.Entity<Propiedad>().Property(x => x.Version).IsRowVersion();
+        else modelBuilder.Entity<Propiedad>().Property(x => x.Version).IsConcurrencyToken().ValueGeneratedNever();
+        modelBuilder.Entity<Propietario>().Property(x => x.Ci).HasMaxLength(50);
+        modelBuilder.Entity<Propietario>().HasIndex(x => x.Ci).IsUnique().HasFilter("[Ci] IS NOT NULL");
+        modelBuilder.Entity<Caracteristica>().Property(x => x.Nombre).HasMaxLength(255);
+        modelBuilder.Entity<Caracteristica>().HasIndex(x => x.Nombre).IsUnique();
+        modelBuilder.Entity<ImagenPropiedad>().Property(x => x.StorageKey).HasMaxLength(500);
+        modelBuilder.Entity<ImagenPropiedad>().Property(x => x.ContentHash).HasMaxLength(64);
+        modelBuilder.Entity<ImagenPropiedad>().Property(x => x.ContentType).HasMaxLength(50);
+        modelBuilder.Entity<ImagenPropiedad>().HasIndex(x => x.PublicId).IsUnique();
+        modelBuilder.Entity<ImagenPropiedad>().HasIndex(x => x.PropiedadId).IsUnique().HasFilter("[es_principal] = 1");
 
         // Nombres de tabla en snake_case
         modelBuilder.Entity<Ciudad>().ToTable("ciudades");
@@ -112,6 +177,6 @@ public class ContextDatabase(DbContextOptions<ContextDatabase> options) : DbCont
         modelBuilder.Entity<Propiedad>()
             .HasOne(p => p.Ubicacion)
             .WithOne(u => u.Propiedad)
-            .HasForeignKey<Propiedad>(p => p.UbicacionId);
+            .HasForeignKey<Propiedad>(p => p.UbicacionId).OnDelete(DeleteBehavior.SetNull);
     }
 }

@@ -14,7 +14,7 @@ public class CaracteristicaService(ContextDatabase db) : ICaracteristicaService
 
     public async Task<PagedResult<CaracteristicaDTO>> GetPagedAsync(string? search, string? tipo, int page, int perPage)
     {
-        var query = db.Caracteristicas.AsQueryable();
+        var query = db.Caracteristicas.Where(c => c.Estado);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(c => c.Nombre.Contains(search));
         if (!string.IsNullOrWhiteSpace(tipo))
@@ -28,7 +28,7 @@ public class CaracteristicaService(ContextDatabase db) : ICaracteristicaService
         return new PagedResult<CaracteristicaDTO>
         {
             Data = items, Total = total, CurrentPage = page,
-            PerPage = perPage, LastPage = (int)Math.Ceiling((double)total / perPage)
+            PerPage = perPage, LastPage = Math.Max(1, (int)Math.Ceiling((double)total / perPage))
         };
     }
 
@@ -43,7 +43,7 @@ public class CaracteristicaService(ContextDatabase db) : ICaracteristicaService
 
     public async Task<CaracteristicaDTO> CreateAsync(CaracteristicaRequest request)
     {
-        var c = new Caracteristica { Nombre = request.Nombre, Tipo = request.Tipo, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        var c = new Caracteristica { Nombre = request.Nombre, Tipo = request.Tipo, Estado = request.Estado ?? true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
         db.Caracteristicas.Add(c);
         await db.SaveChangesAsync();
         return Map(c);
@@ -53,7 +53,8 @@ public class CaracteristicaService(ContextDatabase db) : ICaracteristicaService
     {
         var c = await db.Caracteristicas.FindAsync(id);
         if (c is null) return null;
-        c.Nombre = request.Nombre; c.Tipo = request.Tipo; c.UpdatedAt = DateTime.UtcNow;
+        c.Nombre = request.Nombre; c.Tipo = request.Tipo ?? c.Tipo; c.Estado = request.Estado ?? c.Estado;
+        c.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return Map(c);
     }

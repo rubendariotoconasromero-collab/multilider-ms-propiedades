@@ -11,6 +11,7 @@ namespace MSMultilider.Propiedades.Controllers;
 public class DistritoController(IDistritoService service) : ControllerBase
 {
     [HttpGet]
+    [HttpHead]
     public async Task<IActionResult> Index(
         [FromQuery] string? search,
         [FromQuery(Name = "ciudad_id")] int? ciudadId,
@@ -19,10 +20,12 @@ public class DistritoController(IDistritoService service) : ControllerBase
         => Ok(await service.GetPagedAsync(search, ciudadId, page, perPage));
 
     [HttpGet("por-ciudad/{ciudadId}")]
+    [HttpHead("por-ciudad/{ciudadId}")]
     public async Task<IActionResult> PorCiudad(int ciudadId)
         => Ok(await service.GetByCiudadAsync(ciudadId));
 
     [HttpGet("{id}")]
+    [HttpHead("{id}")]
     public async Task<IActionResult> Show(int id)
     {
         var d = await service.GetByIdAsync(id);

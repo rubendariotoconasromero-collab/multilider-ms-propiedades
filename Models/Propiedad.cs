@@ -3,6 +3,8 @@ namespace MSMultilider.Propiedades.Models;
 public class Propiedad
 {
     public int Id { get; set; }
+    public byte[] Version { get; set; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+    public long UltimoFence { get; set; }
     public int SectorUrbanoId { get; set; }
     public int? UbicacionId { get; set; }
     public string? Codigo { get; set; }
@@ -22,7 +24,7 @@ public class Propiedad
     public string? ColindaSur { get; set; }
     public string? ColindaEste { get; set; }
     public string? ColindaOeste { get; set; }
-    public string Estado { get; set; } = "disponible";
+    public string Estado { get; set; } = "Disponible";
     public bool Activo { get; set; } = true;
     public bool EsDestacado { get; set; } = false;
     public DateTime? CreatedAt { get; set; }

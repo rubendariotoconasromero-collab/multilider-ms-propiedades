@@ -11,12 +11,14 @@ namespace MSMultilider.Propiedades.Controllers;
 public class PropietarioController(IPropietarioService service) : ControllerBase
 {
     [HttpGet]
+    [HttpHead]
     public async Task<IActionResult> Index(
         [FromQuery] string? search, [FromQuery] string? tipo,
         [FromQuery] int page = 1, [FromQuery(Name = "per_page")] int perPage = 10)
         => Ok(await service.GetAllAsync(search, tipo, page, perPage));
 
     [HttpGet("{id}")]
+    [HttpHead("{id}")]
     public async Task<IActionResult> Show(int id)
     {
         var p = await service.GetByIdAsync(id);

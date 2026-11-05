@@ -8,7 +8,7 @@ public class CiudadDTO
     public string? Departamento { get; init; }
     public bool Estado { get; init; }
 }
-public record CiudadRequest(string Nombre, string? Departamento);
+public record CiudadRequest(string Nombre, string? Departamento, bool? Estado = null);
 
 // ── Nested helpers ────────────────────────────────────────────────────────────
 public class CiudadBasicoDTO
@@ -36,11 +36,12 @@ public class DistritoDTO
     public DateTime? CreatedAt { get; init; }
     public CiudadBasicoDTO? Ciudad { get; init; }
 }
-public record DistritoRequest(int CiudadId, string Nombre);
+public record DistritoRequest(int CiudadId, string Nombre, bool? Estado = null);
 
 // ── Sectores Urbanos ──────────────────────────────────────────────────────────
 public class SectorUrbanoDTO
 {
+    public DateTime? CreatedAt { get; init; }
     public int Id { get; init; }
     public int DistritoId { get; init; }
     public string Nombre { get; init; } = "";
@@ -50,7 +51,7 @@ public class SectorUrbanoDTO
     public bool Estado { get; init; }
     public DistritoBasicoDTO? Distrito { get; init; }
 }
-public record SectorUrbanoRequest(int DistritoId, string Nombre, string? Tipo, string? Uv, string? Manzano);
+public record SectorUrbanoRequest(int DistritoId, string Nombre, string? Tipo, string? Uv, string? Manzano, bool? Estado = null);
 
 // ── Propietarios ──────────────────────────────────────────────────────────────
 public class PropietarioDTO
@@ -70,7 +71,7 @@ public class PropietarioDTO
 public record PropietarioRequest(
     string Tipo, string? Ci, string? LugarExpedicion, string NombreCompleto,
     string? NombreEmpresa, string? Nit, string? Telefono, string? Correo,
-    string? Direccion, bool Estado = true);
+    string? Direccion, bool? Estado = null);
 
 // ── Ubicaciones ───────────────────────────────────────────────────────────────
 public class UbicacionDTO
@@ -91,7 +92,7 @@ public class CaracteristicaDTO
     public string? Tipo { get; init; }
     public bool Estado { get; init; }
 }
-public record CaracteristicaRequest(string Nombre, string? Tipo);
+public record CaracteristicaRequest(string Nombre, string? Tipo, bool? Estado = null);
 
 // ── Imágenes ──────────────────────────────────────────────────────────────────
 public class ImagenPropiedadDTO
@@ -100,11 +101,16 @@ public class ImagenPropiedadDTO
     public int PropiedadId { get; init; }
     public string Url { get; init; } = "";
     public bool EsPrincipal { get; init; }
+    public string? PreviewUrl { get; init; }
+    public Guid PublicId { get; init; }
 }
 
 // ── Propiedades ───────────────────────────────────────────────────────────────
 public class PropiedadDTO
 {
+    public Dictionary<string,string> DecimalValues { get; init; } = [];
+    public string Version { get; init; } = "";
+    public object Capabilities { get; init; } = new { can_edit_estado = false, reservation_protocol = "catalogo-v1" };
     public int Id { get; init; }
     public string? Codigo { get; init; }
     public string Tipo { get; init; } = "";
@@ -138,13 +144,13 @@ public class PropiedadDTO
 public class PropiedadRequest
 {
     public List<int> PropietarioIds { get; set; } = [];
-    public int SectorUrbanoId { get; set; }
+    [System.Text.Json.Serialization.JsonRequired] public int SectorUrbanoId { get; set; }
     public int? UbicacionId { get; set; }
-    public string Tipo { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonRequired] public string Tipo { get; set; } = string.Empty;
     public string? Codigo { get; set; }
-    public decimal PrecioVenta { get; set; }
-    public string Moneda { get; set; } = "USD";
-    public decimal SuperficieM2 { get; set; }
+    [System.Text.Json.Serialization.JsonRequired] public decimal PrecioVenta { get; set; }
+    [System.Text.Json.Serialization.JsonRequired] public string Moneda { get; set; } = "USD";
+    [System.Text.Json.Serialization.JsonRequired] public decimal SuperficieM2 { get; set; }
     public decimal? SuperficieConstruidaM2 { get; set; }
     public decimal? FrenteMts { get; set; }
     public decimal? FondoMts { get; set; }
@@ -157,14 +163,15 @@ public class PropiedadRequest
     public string? ColindaSur { get; set; }
     public string? ColindaEste { get; set; }
     public string? ColindaOeste { get; set; }
-    public string Estado { get; set; } = "disponible";
+    public string? Estado { get; set; }
     public bool Activo { get; set; } = true;
-    public List<int> Caracteristicas { get; set; } = [];
+    public List<int>? Caracteristicas { get; set; }
+    public UbicacionRequest? Ubicacion { get; set; }
 }
 
 public class SyncCaracteristicasRequest
 {
-    public List<int> CaracteristicaIds { get; set; } = [];
+    [System.Text.Json.Serialization.JsonRequired] public List<int> CaracteristicaIds { get; set; } = [];
 }
 
 public class PagedResult<T>

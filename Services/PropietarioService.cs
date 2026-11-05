@@ -1,3 +1,4 @@
+using MSMultilider.Propiedades.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using MSMultilider.Propiedades.Data;
 using MSMultilider.Propiedades.DTOs;
@@ -5,7 +6,7 @@ using MSMultilider.Propiedades.Models;
 
 namespace MSMultilider.Propiedades.Services;
 
-public class PropietarioService(ContextDatabase db) : IPropietarioService
+public class PropietarioService(ContextDatabase db,IHttpContextAccessor accessor) : IPropietarioService
 {
     private static PropietarioDTO Map(Propietario p) => new()
     {
@@ -32,7 +33,7 @@ public class PropietarioService(ContextDatabase db) : IPropietarioService
         return new PagedResult<PropietarioDTO>
         {
             Data = items, Total = total, CurrentPage = page,
-            PerPage = perPage, LastPage = (int)Math.Ceiling((double)total / perPage)
+            PerPage = perPage, LastPage = Math.Max(1, (int)Math.Ceiling((double)total / perPage))
         };
     }
 
@@ -46,10 +47,10 @@ public class PropietarioService(ContextDatabase db) : IPropietarioService
     {
         var p = new Propietario
         {
-            Tipo = request.Tipo, Ci = request.Ci, LugarExpedicion = request.LugarExpedicion,
+            Tipo = request.Tipo, Ci = string.IsNullOrWhiteSpace(request.Ci) ? null : request.Ci.Trim(), LugarExpedicion = request.LugarExpedicion,
             NombreCompleto = request.NombreCompleto, NombreEmpresa = request.NombreEmpresa,
             Nit = request.Nit, Telefono = request.Telefono, Correo = request.Correo,
-            Direccion = request.Direccion, Estado = request.Estado,
+            Direccion = request.Direccion, Estado = request.Estado ?? true,
             CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
         };
         db.Propietarios.Add(p);
@@ -61,10 +62,15 @@ public class PropietarioService(ContextDatabase db) : IPropietarioService
     {
         var p = await db.Propietarios.FindAsync(id);
         if (p is null) return null;
-        p.Tipo = request.Tipo; p.Ci = request.Ci; p.LugarExpedicion = request.LugarExpedicion;
-        p.NombreCompleto = request.NombreCompleto; p.NombreEmpresa = request.NombreEmpresa;
-        p.Nit = request.Nit; p.Telefono = request.Telefono; p.Correo = request.Correo;
-        p.Direccion = request.Direccion; p.Estado = request.Estado;
+        p.Tipo=request.Tipo;p.NombreCompleto=request.NombreCompleto;
+        if(CatalogFields.Has(accessor,"ci"))p.Ci=string.IsNullOrWhiteSpace(request.Ci)?null:request.Ci.Trim();
+        if(CatalogFields.Has(accessor,"lugar_expedicion"))p.LugarExpedicion=request.LugarExpedicion;
+        if(CatalogFields.Has(accessor,"nombre_empresa"))p.NombreEmpresa=request.NombreEmpresa;
+        if(CatalogFields.Has(accessor,"nit"))p.Nit=request.Nit;
+        if(CatalogFields.Has(accessor,"telefono"))p.Telefono=request.Telefono;
+        if(CatalogFields.Has(accessor,"correo"))p.Correo=request.Correo;
+        if(CatalogFields.Has(accessor,"direccion"))p.Direccion=request.Direccion;
+        p.Estado=request.Estado??p.Estado;
         p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return Map(p);

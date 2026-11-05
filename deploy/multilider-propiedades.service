@@ -1,0 +1,23 @@
+[Unit]
+Description=Multilider Propiedades F4
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=multilider-propiedades
+Group=multilider-propiedades
+WorkingDirectory=/var/www/tecnoweb/ms-propiedades/current
+EnvironmentFile=/etc/tecnoweb/propiedades.env
+ExecStart=/usr/bin/dotnet /var/www/tecnoweb/ms-propiedades/current/MSMultilider.Propiedades.dll
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/www/tecnoweb/shared/propiedades-media
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -2,13 +2,18 @@ using Microsoft.EntityFrameworkCore;
 using MSMultilider.Propiedades.Data;
 using MSMultilider.Propiedades.DTOs;
 using MSMultilider.Propiedades.Models;
+using MSMultilider.Propiedades.Infrastructure;
 
 namespace MSMultilider.Propiedades.Services;
 
-public class PropiedadService(ContextDatabase db) : IPropiedadService
+public class PropiedadService(ContextDatabase db, IHttpContextAccessor accessor) : IPropiedadService
 {
-    private static PropiedadDTO Map(Propiedad p) => new()
+    public static PropiedadDTO Map(Propiedad p) => new()
     {
+        DecimalValues = new Dictionary<string,decimal?> { ["precio_venta"]=p.PrecioVenta,["superficie_m2"]=p.SuperficieM2,
+            ["superficie_construida_m2"]=p.SuperficieConstruidaM2,["frente_mts"]=p.FrenteMts,["fondo_mts"]=p.FondoMts }
+            .Where(x=>x.Value.HasValue).ToDictionary(x=>x.Key,x=>x.Value!.Value.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)),
+        Version = CatalogProtocol.Version(p.Version),
         Id = p.Id, Codigo = p.Codigo, Tipo = p.Tipo, PrecioVenta = p.PrecioVenta, Moneda = p.Moneda,
         SuperficieM2 = p.SuperficieM2, SuperficieConstruidaM2 = p.SuperficieConstruidaM2,
         FrenteMts = p.FrenteMts, FondoMts = p.FondoMts,
@@ -53,143 +58,119 @@ public class PropiedadService(ContextDatabase db) : IPropiedadService
         {
             Id = c.Id, Nombre = c.Nombre, Tipo = c.Tipo, Estado = c.Estado
         }).ToList(),
-        Imagenes = p.Imagenes.Select(i => new ImagenPropiedadDTO
-        {
-            Id = i.Id, PropiedadId = i.PropiedadId, Url = i.Url, EsPrincipal = i.EsPrincipal
-        }).ToList()
+        Imagenes = p.Imagenes.Select(i => CatalogMedia.Metadata(i, p.Activo)).ToList()
     };
 
-    private IQueryable<Propiedad> WithIncludes() =>
-        db.Propiedades
-            .Include(p => p.SectorUrbano).ThenInclude(s => s.Distrito).ThenInclude(d => d.Ciudad)
-            .Include(p => p.Ubicacion)
-            .Include(p => p.Propietarios)
-            .Include(p => p.Caracteristicas)
-            .Include(p => p.Imagenes);
+    public IQueryable<Propiedad> Query() => db.Propiedades.AsSplitQuery()
+        .Include(p => p.SectorUrbano).ThenInclude(s => s.Distrito).ThenInclude(d => d.Ciudad)
+        .Include(p => p.Ubicacion).Include(p => p.Propietarios).Include(p => p.Caracteristicas).Include(p => p.Imagenes);
 
     public async Task<PagedResult<PropiedadDTO>> GetAllAsync(string? search, int? ciudadId, int? distritoId, int page, int perPage)
     {
-        var query = WithIncludes().AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(search))
-            query = query.Where(p => (p.Codigo != null && p.Codigo.Contains(search))
-                || p.Propietarios.Any(pr => pr.NombreCompleto.Contains(search)
-                    || (pr.NombreEmpresa != null && pr.NombreEmpresa.Contains(search))));
-
-        if (ciudadId.HasValue)
-            query = query.Where(p => p.SectorUrbano.Distrito.CiudadId == ciudadId.Value);
-
-        if (distritoId.HasValue)
-            query = query.Where(p => p.SectorUrbano.DistritoId == distritoId.Value);
-
+        var query = Query().AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(p => p.Codigo != null && p.Codigo.Contains(search)
+            || p.Propietarios.Any(pr => pr.NombreCompleto.Contains(search) || pr.NombreEmpresa != null && pr.NombreEmpresa.Contains(search)));
+        if (ciudadId.HasValue) query = query.Where(p => p.SectorUrbano.Distrito.CiudadId == ciudadId);
+        if (distritoId.HasValue) query = query.Where(p => p.SectorUrbano.DistritoId == distritoId);
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(p => p.Id)
-            .Skip((page - 1) * perPage).Take(perPage).Select(p => Map(p)).ToListAsync();
-
-        return new PagedResult<PropiedadDTO>
-        {
-            Data = items, Total = total, CurrentPage = page,
-            PerPage = perPage, LastPage = (int)Math.Ceiling((double)total / perPage)
-        };
+        var rows = await query.OrderByDescending(p => p.Id).Skip((page-1)*perPage).Take(perPage).ToListAsync();
+        return new() { Data=rows.Select(Map).ToList(), Total=total, CurrentPage=page, PerPage=perPage, LastPage=Math.Max(1,(int)Math.Ceiling(total/(double)perPage)) };
     }
-
     public async Task<PropiedadDTO?> GetByIdAsync(int id)
     {
-        var p = await WithIncludes().FirstOrDefaultAsync(p => p.Id == id);
-        return p is null ? null : Map(p);
+        var property = await Query().AsNoTracking().SingleOrDefaultAsync(x => x.Id==id);
+        return property is null ? null : Map(property);
     }
-
     public async Task<string> SiguienteCodigoAsync()
     {
-        var codigos = await db.Propiedades
-            .Where(p => p.Codigo != null)
-            .Select(p => p.Codigo!)
-            .ToListAsync();
-
-        var max = codigos
-            .Where(c => c.All(char.IsDigit))
-            .Select(c => int.TryParse(c, out var n) ? n : 0)
-            .DefaultIfEmpty(0).Max();
-
-        return (max + 1).ToString("D4");
+        var counter = await db.CatalogMutex.SingleAsync(x => x.Id==1);
+        if (counter.Codigo==0)
+        {
+            var codes = await db.Propiedades.Where(p=>p.Codigo!=null).Select(p=>p.Codigo!).ToListAsync();
+            counter.Codigo=codes.Where(x=>x.Length>0 && x.All(char.IsAsciiDigit)).Select(x=>long.TryParse(x,out var n)?n:0).DefaultIfEmpty().Max();
+        }
+        if(counter.Codigo==long.MaxValue)throw new CatalogException("El correlativo requiere revisión.",409,"CATALOG_CONFLICT");
+        counter.Codigo++;
+        await db.SaveChangesAsync();
+        return counter.Codigo.ToString("D4",System.Globalization.CultureInfo.InvariantCulture);
     }
-
     public async Task<PropiedadDTO> CreateAsync(PropiedadRequest request)
     {
-        var propietarios = await db.Propietarios.Where(p => request.PropietarioIds.Contains(p.Id)).ToListAsync();
-        var caracteristicas = await db.Caracteristicas.Where(c => request.Caracteristicas.Contains(c.Id)).ToListAsync();
-
-        var propiedad = new Propiedad
-        {
-            SectorUrbanoId = request.SectorUrbanoId, UbicacionId = request.UbicacionId,
-            Tipo = request.Tipo, PrecioVenta = request.PrecioVenta, Moneda = request.Moneda,
-            SuperficieM2 = request.SuperficieM2, SuperficieConstruidaM2 = request.SuperficieConstruidaM2,
-            FrenteMts = request.FrenteMts, FondoMts = request.FondoMts,
-            Habitaciones = request.Habitaciones, Banos = request.Banos, EsEsquina = request.EsEsquina,
-            Direccion = request.Direccion, NroLote = request.NroLote,
-            ColindaNorte = request.ColindaNorte, ColindaSur = request.ColindaSur,
-            ColindaEste = request.ColindaEste, ColindaOeste = request.ColindaOeste,
-            Estado = request.Estado, Activo = request.Activo,
-            Propietarios = propietarios, Caracteristicas = caracteristicas,
-            CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
-        };
-
-        propiedad.Codigo = await SiguienteCodigoAsync();
-        db.Propiedades.Add(propiedad);
+        await using var owned=db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync() : null;
+        if(owned is not null) await db.LockCatalog();
+        if(request.Estado is not null && !request.Estado.Equals("Disponible",StringComparison.OrdinalIgnoreCase))
+            throw new CatalogException("La disponibilidad se gestiona mediante reservas.",409,"DISPONIBILIDAD_GESTIONADA");
+        var property=new Propiedad {Estado="Disponible",Codigo=await SiguienteCodigoAsync(),CreatedAt=DateTime.UtcNow};
+        await Apply(property,request);
+        db.Propiedades.Add(property);
         await db.SaveChangesAsync();
-
-        var saved = await WithIncludes().FirstAsync(p => p.Id == propiedad.Id);
-        return Map(saved);
+        if(owned is not null) await owned.CommitAsync();
+        return (await GetByIdAsync(property.Id))!;
     }
-
-    public async Task<PropiedadDTO?> UpdateAsync(int id, PropiedadRequest request)
+    public async Task<PropiedadDTO?> UpdateAsync(int id,PropiedadRequest request)
     {
-        var propiedad = await WithIncludes().FirstOrDefaultAsync(p => p.Id == id);
-        if (propiedad is null) return null;
-
-        propiedad.SectorUrbanoId = request.SectorUrbanoId; propiedad.UbicacionId = request.UbicacionId;
-        propiedad.Tipo = request.Tipo; propiedad.PrecioVenta = request.PrecioVenta; propiedad.Moneda = request.Moneda;
-        propiedad.SuperficieM2 = request.SuperficieM2; propiedad.SuperficieConstruidaM2 = request.SuperficieConstruidaM2;
-        propiedad.FrenteMts = request.FrenteMts; propiedad.FondoMts = request.FondoMts;
-        propiedad.Habitaciones = request.Habitaciones; propiedad.Banos = request.Banos; propiedad.EsEsquina = request.EsEsquina;
-        propiedad.Direccion = request.Direccion; propiedad.NroLote = request.NroLote;
-        propiedad.ColindaNorte = request.ColindaNorte; propiedad.ColindaSur = request.ColindaSur;
-        propiedad.ColindaEste = request.ColindaEste; propiedad.ColindaOeste = request.ColindaOeste;
-        propiedad.Estado = request.Estado; propiedad.Activo = request.Activo;
-        if (request.Codigo != null) propiedad.Codigo = request.Codigo;
-        propiedad.UpdatedAt = DateTime.UtcNow;
-
-        var propietarios = await db.Propietarios.Where(p => request.PropietarioIds.Contains(p.Id)).ToListAsync();
-        propiedad.Propietarios.Clear();
-        foreach (var pr in propietarios) propiedad.Propietarios.Add(pr);
-
-        var caracteristicas = await db.Caracteristicas.Where(c => request.Caracteristicas.Contains(c.Id)).ToListAsync();
-        propiedad.Caracteristicas.Clear();
-        foreach (var c in caracteristicas) propiedad.Caracteristicas.Add(c);
-
+        var property=await db.LockProperty(id);
+        if(property is null) return null;
+        if(accessor.HttpContext is {} context) CatalogProtocol.Match(context,property.Version);
+        if(request.Estado is not null && request.Estado!=property.Estado)
+            throw new CatalogException("La disponibilidad se gestiona mediante reservas.",409,"DISPONIBILIDAD_GESTIONADA");
+        var retained=await db.CatalogReservations.AnyAsync(x=>x.PropiedadId==id && x.Vigente);
+        if(retained && (property.PrecioVenta!=request.PrecioVenta || property.Moneda!=request.Moneda || CatalogFields.Has(accessor,"activo") && !request.Activo && property.Activo && await db.CatalogReservations.AnyAsync(x=>x.PropiedadId==id && x.Vigente && x.Estado=="Retenida")))
+            throw new CatalogException("La propiedad tiene una reserva vigente.",409,"RESERVA_EN_CONFLICTO");
+        var full=await Query().SingleAsync(x=>x.Id==id);
+        await Apply(full,request);
+        if(CatalogFields.Has(accessor,"codigo")) {
+            full.Codigo=request.Codigo;
+            if(long.TryParse(request.Codigo,out var numeric) && request.Codigo!.All(char.IsAsciiDigit)){
+                var counter=await db.CatalogMutex.SingleAsync(x=>x.Id==1);counter.Codigo=Math.Max(counter.Codigo,numeric);
+            }
+        }
         await db.SaveChangesAsync();
-        var saved = await WithIncludes().FirstAsync(p => p.Id == id);
-        return Map(saved);
+        return await GetByIdAsync(id);
     }
-
+    private async Task Apply(Propiedad p,PropiedadRequest r)
+    {
+        p.SectorUrbanoId=r.SectorUrbanoId;p.Tipo=r.Tipo;p.PrecioVenta=r.PrecioVenta;p.Moneda=r.Moneda;p.SuperficieM2=r.SuperficieM2;
+        if(CatalogFields.Has(accessor,"superficie_construida_m2"))p.SuperficieConstruidaM2=r.SuperficieConstruidaM2;
+        if(CatalogFields.Has(accessor,"frente_mts"))p.FrenteMts=r.FrenteMts;
+        if(CatalogFields.Has(accessor,"fondo_mts"))p.FondoMts=r.FondoMts;
+        if(CatalogFields.Has(accessor,"habitaciones"))p.Habitaciones=r.Habitaciones;
+        if(CatalogFields.Has(accessor,"banos"))p.Banos=r.Banos;
+        if(CatalogFields.Has(accessor,"es_esquina"))p.EsEsquina=r.EsEsquina;
+        if(CatalogFields.Has(accessor,"direccion"))p.Direccion=r.Direccion;
+        if(CatalogFields.Has(accessor,"nro_lote"))p.NroLote=r.NroLote;
+        if(CatalogFields.Has(accessor,"colinda_norte"))p.ColindaNorte=r.ColindaNorte;
+        if(CatalogFields.Has(accessor,"colinda_sur"))p.ColindaSur=r.ColindaSur;
+        if(CatalogFields.Has(accessor,"colinda_este"))p.ColindaEste=r.ColindaEste;
+        if(CatalogFields.Has(accessor,"colinda_oeste"))p.ColindaOeste=r.ColindaOeste;
+        if(CatalogFields.Has(accessor,"activo"))p.Activo=r.Activo;
+        p.UpdatedAt=DateTime.UtcNow;
+        p.Propietarios.Clear();foreach(var owner in await db.Propietarios.Where(x=>r.PropietarioIds.Contains(x.Id)).ToListAsync())p.Propietarios.Add(owner);
+        if(r.Caracteristicas is not null) {p.Caracteristicas.Clear();foreach(var feature in await db.Caracteristicas.Where(x=>r.Caracteristicas.Contains(x.Id)).ToListAsync())p.Caracteristicas.Add(feature);}
+        if(r.Ubicacion is {} location)
+        {
+            var record=p.UbicacionId is int id ? await db.Ubicaciones.FindAsync(id) : null;
+            record ??= new Ubicacion {CreatedAt=DateTime.UtcNow};
+            if(CatalogFields.Has(accessor,"ubicacion.referencia"))record.Referencia=location.Referencia;
+            if(CatalogFields.Has(accessor,"ubicacion.url_maps"))record.UrlMaps=location.UrlMaps?.Replace("$","");
+            if(CatalogFields.Has(accessor,"ubicacion.latitud"))record.Latitud=location.Latitud;
+            if(CatalogFields.Has(accessor,"ubicacion.longitud"))record.Longitud=location.Longitud;
+            record.UpdatedAt=DateTime.UtcNow;
+            p.Ubicacion=record;
+        }
+        else if(CatalogFields.Has(accessor,"ubicacion_id"))p.UbicacionId=r.UbicacionId;
+    }
     public async Task<bool> ToggleActivoAsync(int id)
     {
-        var p = await db.Propiedades.FindAsync(id);
-        if (p is null) return false;
-        p.Activo = !p.Activo; p.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-        return true;
+        var property=await db.LockProperty(id);if(property is null)return false;
+        if(await db.CatalogReservations.AnyAsync(x=>x.PropiedadId==id && x.Vigente && x.Estado=="Retenida"))
+            throw new CatalogException("Cancela o reconcilia la reserva antes de ocultar la propiedad.",409,"RESERVA_EN_CONFLICTO");
+        property.Activo=!property.Activo;property.UpdatedAt=DateTime.UtcNow;await db.SaveChangesAsync();return true;
     }
-
-    public async Task<PropiedadDTO?> SyncCaracteristicasAsync(int id, List<int> caracteristicaIds)
+    public async Task<PropiedadDTO?> SyncCaracteristicasAsync(int id,List<int> ids)
     {
-        var propiedad = await WithIncludes().FirstOrDefaultAsync(p => p.Id == id);
-        if (propiedad is null) return null;
-        var caracteristicas = await db.Caracteristicas.Where(c => caracteristicaIds.Contains(c.Id)).ToListAsync();
-        propiedad.Caracteristicas.Clear();
-        foreach (var c in caracteristicas) propiedad.Caracteristicas.Add(c);
-        propiedad.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-        return Map(propiedad);
+        var property=await Query().SingleOrDefaultAsync(x=>x.Id==id);if(property is null)return null;
+        property.Caracteristicas.Clear();foreach(var item in await db.Caracteristicas.Where(x=>ids.Contains(x.Id)).ToListAsync())property.Caracteristicas.Add(item);
+        property.UpdatedAt=DateTime.UtcNow;await db.SaveChangesAsync();return await GetByIdAsync(id);
     }
 }

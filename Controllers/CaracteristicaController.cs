@@ -11,6 +11,7 @@ namespace MSMultilider.Propiedades.Controllers;
 public class CaracteristicaController(ICaracteristicaService service) : ControllerBase
 {
     [HttpGet]
+    [HttpHead]
     public async Task<IActionResult> Index(
         [FromQuery] string? search,
         [FromQuery] string? tipo,
@@ -19,6 +20,7 @@ public class CaracteristicaController(ICaracteristicaService service) : Controll
         => Ok(await service.GetPagedAsync(search, tipo, page, perPage));
 
     [HttpGet("{id}")]
+    [HttpHead("{id}")]
     public async Task<IActionResult> Show(int id)
     {
         var c = await service.GetByIdAsync(id);

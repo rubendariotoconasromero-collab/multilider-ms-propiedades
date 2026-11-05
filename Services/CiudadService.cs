@@ -20,14 +20,14 @@ public class CiudadService(ContextDatabase db) : ICiudadService
                 || (c.Departamento != null && c.Departamento.Contains(search)));
 
         var total = await query.CountAsync();
-        var items = await query.OrderBy(c => c.Nombre)
+        var items = await query.OrderByDescending(c => c.Id)
             .Skip((page - 1) * perPage).Take(perPage)
             .Select(c => Map(c)).ToListAsync();
 
         return new PagedResult<CiudadDTO>
         {
             Data = items, Total = total, CurrentPage = page,
-            PerPage = perPage, LastPage = (int)Math.Ceiling((double)total / perPage)
+            PerPage = perPage, LastPage = Math.Max(1, (int)Math.Ceiling((double)total / perPage))
         };
     }
 
@@ -46,7 +46,7 @@ public class CiudadService(ContextDatabase db) : ICiudadService
         {
             Nombre = request.Nombre,
             Departamento = request.Departamento,
-            CreatedAt = DateTime.UtcNow,
+            Estado = request.Estado ?? true, CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
         db.Ciudades.Add(ciudad);
@@ -60,6 +60,7 @@ public class CiudadService(ContextDatabase db) : ICiudadService
         if (ciudad is null) return null;
         ciudad.Nombre = request.Nombre;
         ciudad.Departamento = request.Departamento;
+        ciudad.Estado = request.Estado ?? ciudad.Estado;
         ciudad.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return Map(ciudad);

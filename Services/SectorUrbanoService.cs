@@ -1,3 +1,4 @@
+using MSMultilider.Propiedades.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using MSMultilider.Propiedades.Data;
 using MSMultilider.Propiedades.DTOs;
@@ -5,11 +6,11 @@ using MSMultilider.Propiedades.Models;
 
 namespace MSMultilider.Propiedades.Services;
 
-public class SectorUrbanoService(ContextDatabase db) : ISectorUrbanoService
+public class SectorUrbanoService(ContextDatabase db,IHttpContextAccessor accessor) : ISectorUrbanoService
 {
     private static SectorUrbanoDTO Map(SectorUrbano s) => new()
     {
-        Id = s.Id,
+        Id = s.Id, CreatedAt=s.CreatedAt,
         DistritoId = s.DistritoId,
         Nombre = s.Nombre,
         Tipo = s.Tipo,
@@ -41,19 +42,19 @@ public class SectorUrbanoService(ContextDatabase db) : ISectorUrbanoService
             query = query.Where(s => s.DistritoId == distritoId.Value);
 
         var total = await query.CountAsync();
-        var items = await query.OrderBy(s => s.Nombre)
+        var items = await query.OrderByDescending(s => s.Id)
             .Skip((page - 1) * perPage).Take(perPage)
             .Select(s => Map(s)).ToListAsync();
 
         return new PagedResult<SectorUrbanoDTO>
         {
             Data = items, Total = total, CurrentPage = page,
-            PerPage = perPage, LastPage = (int)Math.Ceiling((double)total / perPage)
+            PerPage = perPage, LastPage = Math.Max(1, (int)Math.Ceiling((double)total / perPage))
         };
     }
 
     public async Task<List<SectorUrbanoDTO>> GetByDistritoAsync(int distritoId) =>
-        await WithIncludes().Where(s => s.DistritoId == distritoId)
+        await WithIncludes().Where(s => s.DistritoId == distritoId && s.Estado)
             .OrderBy(s => s.Nombre).Select(s => Map(s)).ToListAsync();
 
     public async Task<SectorUrbanoDTO?> GetByIdAsync(int id)
@@ -68,7 +69,7 @@ public class SectorUrbanoService(ContextDatabase db) : ISectorUrbanoService
         {
             DistritoId = request.DistritoId, Nombre = request.Nombre,
             Tipo = request.Tipo, Uv = request.Uv, Manzano = request.Manzano,
-            CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+            Estado = request.Estado ?? true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
         };
         db.SectoresUrbanos.Add(sector);
         await db.SaveChangesAsync();
@@ -81,7 +82,8 @@ public class SectorUrbanoService(ContextDatabase db) : ISectorUrbanoService
         var sector = await db.SectoresUrbanos.FindAsync(id);
         if (sector is null) return null;
         sector.DistritoId = request.DistritoId; sector.Nombre = request.Nombre;
-        sector.Tipo = request.Tipo; sector.Uv = request.Uv; sector.Manzano = request.Manzano;
+        sector.Tipo = request.Tipo; if(CatalogFields.Has(accessor,"uv"))sector.Uv=request.Uv; if(CatalogFields.Has(accessor,"manzano"))sector.Manzano=request.Manzano;
+        sector.Estado = request.Estado ?? sector.Estado;
         sector.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         var saved = await WithIncludes().FirstAsync(s => s.Id == id);
