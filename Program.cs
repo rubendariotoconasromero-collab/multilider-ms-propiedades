@@ -1,3 +1,4 @@
+using Multilider.Operations;
 using MSMultilider.Propiedades.Infrastructure;
 using MSMultilider.Propiedades.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -55,7 +56,8 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => 
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory=context =>
     new Microsoft.AspNetCore.Mvc.UnprocessableEntityObjectResult(new {message="Verifica los datos proporcionados.",code="VALIDATION_ERROR",
         errors=context.ModelState.Keys.ToDictionary(k=>string.IsNullOrEmpty(k)?"request":System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(k.Replace("$.","")),_=>new[]{"El valor proporcionado no es válido."})}));
-if(builder.Configuration["Reservations:ServerCertificatePath"] is {} certificatePath) {
+var certificatePath=builder.Configuration["Reservations:ServerCertificatePath"];
+if(!string.IsNullOrWhiteSpace(certificatePath)) {
     var certificate=X509CertificateLoader.LoadPkcs12FromFile(certificatePath,builder.Configuration["Reservations:ServerCertificatePassword"],OperatingSystem.IsWindows()?X509KeyStorageFlags.DefaultKeySet:X509KeyStorageFlags.EphemeralKeySet);
     builder.WebHost.ConfigureKestrel(o=>o.ConfigureHttpsDefaults(https=> {
         https.ServerCertificate=certificate;
@@ -92,7 +94,15 @@ builder.Services.AddHttpClient("identity-status",c=> {
     c.BaseAddress=new Uri((builder.Configuration["Services:Seguridad"] ?? "http://localhost:5211").TrimEnd('/')+"/");
     c.Timeout=TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler {AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(2)});
+builder.Services.AddSingleton<OperationChannel>();
+builder.WebHost.ConfigureKestrel((context,options)=>OperationProtocol.ConfigureTls(context,options,builder.Configuration));
 var app = builder.Build();
+if(args.Contains("--preflight-f5")) {
+    await using var scope=app.Services.CreateAsyncScope();
+    await OperationProtocol.PrintPreflight(scope.ServiceProvider.GetRequiredService<ContextDatabase>(),builder.Configuration,"propiedades");
+    return;
+}
+
 if(args.Contains("--migrate-catalog")) {
     await using var scope=app.Services.CreateAsyncScope();
     await CatalogMigrations.Apply(scope.ServiceProvider.GetRequiredService<ContextDatabase>());
@@ -112,6 +122,7 @@ app.UseSwaggerUI();
 
 // Files are served by catalog endpoints with publication/authorization checks.
 app.UseCors("AllowFrontend");
+app.UseMiddleware<OperationProtocolMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<CatalogMutation>();
