@@ -11,6 +11,22 @@ namespace MSMultilider.Propiedades.Controllers;
 public sealed record ReverseReservation(Guid CommandId,long FencingToken);
 [ApiController,Route("internal/catalogo/v2/operaciones"),AllowAnonymous]
 public sealed class OperationReservationsController(ContextDatabase db,ReservationService reservations,OperationChannel channel,IConfiguration config):ControllerBase {
+    [HttpGet("{op:guid}/recibos/{step}")]
+    public async Task<IActionResult> Receipt(Guid op,string step,CancellationToken ct) {
+        var grant=await channel.Authorize(HttpContext,op,"read",config);
+        var command=OperationProtocol.Command(op,step);
+        if(step=="revertir" && grant.Kind=="anulacion" && grant.ParentOperationId.HasValue) {
+            var owner=CatalogProtocol.Hash("anulacion|"+grant.ActorIssuer+"|"+grant.ActorSubject);
+            var row=await db.CatalogCommands.FindAsync([CatalogProtocol.Key(owner,command)],ct)
+                ??throw new CatalogException("Comando no encontrado.",404);
+            return Content(row.Result,"application/json");
+        }
+        if(grant.Kind!="venta" || step is not ("reservar" or "confirmar" or "liberar" or "renovar:PrepararFinanzas" or "renovar:AutorizarConfirmacion"))
+            throw new CatalogException("Paso incompatible.",409);
+        var receipt=await reservations.Receipt(command,OperationProtocol.Principal(grant),ct);
+        if(receipt.OperacionId!=op || receipt.PropiedadId!=grant.ResourceId)throw new CatalogException("Recibo incompatible.",409);
+        return Ok(receipt);
+    }
     [HttpGet("{op:guid}/oferta")]
     public async Task<IActionResult> Offer(Guid op,CancellationToken ct) {
         var grant=await channel.Authorize(HttpContext,op,"read",config);

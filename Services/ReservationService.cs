@@ -120,10 +120,14 @@ public sealed class ReservationService(ContextDatabase db, TimeProvider clock, I
     }
     public async Task<object> Command(Guid command, ClaimsPrincipal actor, CancellationToken ct)
     {
+        var receipt = await Receipt(command, actor, ct);
+        return new { resultado_comando = receipt, estado_actual = await Get(receipt.OperacionId, actor, ct) };
+    }
+    public async Task<ReservationState> Receipt(Guid command, ClaimsPrincipal actor, CancellationToken ct)
+    {
         var record = await db.CatalogCommands.FindAsync([CatalogProtocol.Key(Owner(actor), command)], ct)
             ?? throw new CatalogException("Comando no encontrado.", 404);
-        var receipt = JsonSerializer.Deserialize<ReservationState>(record.Result)!;
-        return new { resultado_comando = receipt, estado_actual = await Get(receipt.OperacionId, actor, ct) };
+        return JsonSerializer.Deserialize<ReservationState>(record.Result)!;
     }
     public async Task<int> Expire(CancellationToken ct)
     {
