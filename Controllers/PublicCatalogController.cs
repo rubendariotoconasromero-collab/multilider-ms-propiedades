@@ -28,9 +28,10 @@ public sealed class PublicCatalogController(ContextDatabase db, PropiedadService
     public async Task<IActionResult> Properties(string? tipo, string? search, [FromQuery(Name="ciudad_id")]int? city,
         [FromQuery(Name="distrito_id")]int? district, [FromQuery(Name="sector_urbano_id")]int? sector,
         [FromQuery(Name="precio_min")]decimal? min, [FromQuery(Name="precio_max")]decimal? max, int? habitaciones,
-        int page=1,[FromQuery(Name="per_page")]int perPage=12)
+        int page=1,[FromQuery(Name="per_page")]int perPage=12,bool destacados=false)
     {
         var query=properties.Query().AsNoTracking().Where(x=>x.Activo && x.Estado!="Vendido");
+        if(destacados)query=query.Where(x=>x.EsDestacado);
         if(!string.IsNullOrEmpty(tipo) && tipo!="Todos")query=query.Where(x=>x.Tipo==tipo);
         if(city.HasValue)query=query.Where(x=>x.SectorUrbano.Distrito.CiudadId==city);
         if(district.HasValue)query=query.Where(x=>x.SectorUrbano.DistritoId==district);
